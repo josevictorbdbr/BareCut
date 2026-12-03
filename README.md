@@ -1,7 +1,5 @@
 # BareCut
 
-![BareCut](docs/screenshot.png)
-
 A small video editor for showing off your projects. Import your clips, cut them, add titles, export. No account, no cloud, no upsells.
 
 Built with C++, Qt 6 and MLT. GPL-3.0 licensed.
