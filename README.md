@@ -2,6 +2,8 @@
 
 A small video editor for showing off your projects. Import your clips, cut them, add titles, export. No account, no cloud, no upsells.
 
+https://github.com/josevictorbdbr/BareCut/releases/tag/v0
+
 Built with C++, Qt 6 and MLT. GPL-3.0 licensed.
 
 ## Features
