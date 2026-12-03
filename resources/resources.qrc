@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file>barecut.png</file>
+    </qresource>
+</RCC>
