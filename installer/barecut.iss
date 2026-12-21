@@ -1,6 +1,6 @@
 ﻿; BareCut installer. Build with scripts\build-installer.ps1, which packages dist\BareCut first.
 #define AppName "BareCut"
-#define AppVersion "0.1.0"
+#define AppVersion "0.5.0"
 #define Dist "..\dist\BareCut"
 
 [Setup]
