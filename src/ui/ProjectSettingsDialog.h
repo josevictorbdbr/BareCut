@@ -12,7 +12,8 @@ class ProjectSettingsDialog : public QDialog
 {
     Q_OBJECT
 public:
-    ProjectSettingsDialog(const ProjectSettings &current, QWidget *parent = nullptr);
+    // creating: titled "New project" with a Create button.
+    ProjectSettingsDialog(const ProjectSettings &current, QWidget *parent = nullptr, bool creating = false);
     ProjectSettings result() const;
 
 private:

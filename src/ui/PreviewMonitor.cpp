@@ -18,6 +18,7 @@
 #include <QSlider>
 #include <QTimer>
 
+#include <algorithm>
 #include <cmath>
 #include <QVBoxLayout>
 
@@ -111,6 +112,12 @@ void VideoSurface::paintEvent(QPaintEvent *)
         p.drawLine(c - QPoint(10, 0), c + QPoint(10, 0));
         p.drawLine(c - QPoint(0, 10), c + QPoint(0, 10));
     }
+}
+
+int VideoSurface::shownLongSide() const
+{
+    const QRect r = frameRect();
+    return int(std::max(r.width(), r.height()) * devicePixelRatioF());
 }
 
 void VideoSurface::resizeEvent(QResizeEvent *)
@@ -302,9 +309,9 @@ PreviewMonitor::PreviewMonitor(Player *player, QWidget *parent) : QWidget(parent
     for (int z : {25, 50, 100, 200}) m_zoom->addItem(QString("%1%").arg(z), z / 100.0);
     m_zoom->setFocusPolicy(Qt::NoFocus);
     m_quality = new QComboBox;
-    m_quality->setToolTip("Preview quality. Lower is smoother on slow computers; export always uses full quality.");
+    m_quality->setToolTip("Preview quality. Normal matches the preview's size on screen, Draft is smoother on slow computers; export always uses full quality.");
     m_quality->addItem("Draft", 480);
-    m_quality->addItem("Normal", 960);
+    m_quality->addItem("Normal", -1); // follows the size on screen
     m_quality->addItem("Full", 0);
     m_quality->setCurrentIndex(1);
     m_quality->setFocusPolicy(Qt::NoFocus);
@@ -334,7 +341,13 @@ PreviewMonitor::PreviewMonitor(Player *player, QWidget *parent) : QWidget(parent
     connect(nextBtn, &QToolButton::clicked, this, [this] { m_player->step(1); });
     connect(endBtn, &QToolButton::clicked, this, [this] { m_player->pause(); m_player->seek(m_player->length() - 1); });
     connect(m_zoom, &QComboBox::currentIndexChanged, this, [this] { m_surface->setZoom(m_zoom->currentData().toDouble()); });
-    connect(m_quality, &QComboBox::currentIndexChanged, this, [this] { emit qualityChanged(m_quality->currentData().toInt()); });
+    m_qualityTimer = new QTimer(this);
+    m_qualityTimer->setSingleShot(true);
+    m_qualityTimer->setInterval(300); // wait until a resize settles
+    connect(m_qualityTimer, &QTimer::timeout, this, &PreviewMonitor::updateQuality);
+    connect(m_quality, &QComboBox::currentIndexChanged, this, &PreviewMonitor::updateQuality);
+    connect(m_surface, &VideoSurface::resized, m_qualityTimer, qOverload<>(&QTimer::start));
+    connect(m_zoom, &QComboBox::currentIndexChanged, m_qualityTimer, qOverload<>(&QTimer::start));
     connect(safeBtn, &QToolButton::toggled, m_surface, &VideoSurface::setSafeAreas);
     connect(shotBtn, &QToolButton::clicked, this, &PreviewMonitor::snapshotRequested);
     connect(fullBtn, &QToolButton::clicked, this, &PreviewMonitor::toggleFullscreen);
@@ -453,6 +466,20 @@ void PreviewMonitor::wakeFullscreenBar()
 void PreviewMonitor::setProjectSize(QSize size)
 {
     m_surface->setProjectSize(size);
+    m_qualityTimer->start();
+}
+
+// Normal renders the preview at the size it is shown, in steps so small resizes don't rebuild it.
+void PreviewMonitor::updateQuality()
+{
+    int longSide = m_quality->currentData().toInt();
+    if (longSide < 0) {
+        constexpr int step = 240;
+        longSide = std::max(480, (m_surface->shownLongSide() + step - 1) / step * step);
+    }
+    if (longSide == m_longSide) return;
+    m_longSide = longSide;
+    emit qualityChanged(longSide);
 }
 
 void PreviewMonitor::toggleFullscreen()

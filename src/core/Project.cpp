@@ -196,6 +196,29 @@ void Project::updateMedia(const QString &id, int durationFrames, int width, int 
     }
 }
 
+void Project::relinkMedia(const QString &id, const QString &path)
+{
+    for (MediaItem &m : m_media) {
+        if (m.id != id) continue;
+        m.path = QFileInfo(path).absoluteFilePath();
+        m.name = QFileInfo(path).fileName();
+        m_thumbs.remove(id);
+        m_peaks.remove(id);
+        setModified(true);
+        emit mediaChanged();
+        emit timelineChanged();
+        return;
+    }
+}
+
+QStringList Project::missingMedia() const
+{
+    QStringList ids;
+    for (const MediaItem &m : m_media)
+        if (!QFileInfo::exists(m.path)) ids.append(m.id);
+    return ids;
+}
+
 void Project::setPeaks(const QString &id, const QVector<quint8> &peaks)
 {
     m_peaks.insert(id, peaks);
@@ -531,6 +554,14 @@ static TitleProps titleFromJson(const QJsonObject &o)
 
 bool Project::save(const QString &path, QString *error)
 {
+    if (!writeFile(path, error)) return false;
+    m_filePath = QFileInfo(path).absoluteFilePath();
+    setModified(false);
+    return true;
+}
+
+bool Project::writeFile(const QString &path, QString *error) const
+{
     const QDir dir = QFileInfo(path).absoluteDir();
     QJsonObject root;
     root["format"] = "barecut-project";
@@ -604,8 +635,6 @@ bool Project::save(const QString &path, QString *error)
         if (error) *error = f.errorString();
         return false;
     }
-    m_filePath = QFileInfo(path).absoluteFilePath();
-    setModified(false);
     return true;
 }
 

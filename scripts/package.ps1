@@ -1,8 +1,9 @@
 ﻿# Collects build\barecut.exe with everything it needs to run on a PC without MSYS2:
 # Qt, MLT and its modules, FFmpeg and every DLL they load. Output: dist\BareCut.
-param([string]$Out = '')
+# -Zip also makes dist\BareCut-<version>-portable.zip.
+param([string]$Out = '', [switch]$Zip, [string]$Msys = 'C:\msys64')
 $ErrorActionPreference = 'Stop'
-$msys = 'C:\msys64'
+$msys = $Msys
 $ucrt = "$msys\ucrt64"
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Out) { $Out = "$root\dist\BareCut" }
@@ -53,3 +54,10 @@ Copy-Item "$root\LICENSE" "$Out\LICENSE.txt"
 $size = (Get-ChildItem $Out -Recurse | Measure-Object Length -Sum).Sum / 1MB
 "Packaged to $Out ({0:N0} MB)" -f $size
 
+if ($Zip) {
+    $version = (Select-String -Path "$root\CMakeLists.txt" -Pattern 'project\(BareCut VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+    $zipPath = "$(Split-Path $Out -Parent)\BareCut-$version-portable.zip"
+    if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+    Compress-Archive -Path $Out -DestinationPath $zipPath
+    "Zipped to $zipPath"
+}

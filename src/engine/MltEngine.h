@@ -57,12 +57,15 @@ public:
     // A clip being dragged in the preview: it always gets a transform filter, so its
     // position and size can then change without rebuilding the timeline.
     void setLiveClip(const QString &clipId) { m_liveClip = clipId; }
+    // Video tracks read ready proxies instead of the source (preview only).
+    void setUseProxies(bool on) { m_useProxies = on; }
     bool hasTransform(const QString &clipId) const { return m_transforms.count(clipId) > 0; }
     bool setTransform(const QString &clipId, const ClipProps &props);
 
 private:
     static constexpr int kHandle = 100000; // frames a title can be extended by
 
+    QString sourcePath(const MediaItem &m, TrackKind kind) const;
     std::unique_ptr<Mlt::Producer> makeProducer(const MediaItem &m, TrackKind kind, double speed);
     Mlt::Producer *sharedProducer(const MediaItem &m, TrackKind kind, double speed);
     std::unique_ptr<Mlt::Producer> makeTitle(const Clip &c);
@@ -85,4 +88,5 @@ private:
     };
     std::map<QString, LiveTransform> m_transforms;
     QString m_liveClip;
+    bool m_useProxies = false;
 };

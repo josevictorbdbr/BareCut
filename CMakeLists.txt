@@ -14,11 +14,13 @@ pkg_get_variable(MLT_PREFIX mlt-framework-7 prefix)
 qt_add_executable(barecut WIN32
     src/main.cpp
     src/core/Project.h src/core/Project.cpp
+    src/core/Autosave.h src/core/Autosave.cpp
     src/core/Timecode.h
     src/commands/TimelineCommand.h
     src/engine/MltEngine.h src/engine/MltEngine.cpp
     src/engine/Player.h src/engine/Player.cpp
     src/engine/Exporter.h src/engine/Exporter.cpp
+    src/engine/ProxyMaker.h src/engine/ProxyMaker.cpp
     src/ui/MainWindow.h src/ui/MainWindow.cpp
     src/ui/MediaBin.h src/ui/MediaBin.cpp
     src/ui/PreviewMonitor.h src/ui/PreviewMonitor.cpp
@@ -26,6 +28,9 @@ qt_add_executable(barecut WIN32
     src/ui/ExportDialog.h src/ui/ExportDialog.cpp
     src/ui/PropertiesPanel.h src/ui/PropertiesPanel.cpp
     src/ui/ProjectSettingsDialog.h src/ui/ProjectSettingsDialog.cpp
+    src/ui/RelinkDialog.h src/ui/RelinkDialog.cpp
+    src/ui/ShortcutDialog.h src/ui/ShortcutDialog.cpp
+    src/ui/StartScreen.h src/ui/StartScreen.cpp
     src/ui/Icons.h src/ui/Icons.cpp
     src/ui/TitleBar.h src/ui/TitleBar.cpp
     src/ui/ResourcesPanel.h src/ui/ResourcesPanel.cpp

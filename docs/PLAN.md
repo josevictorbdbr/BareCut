@@ -166,7 +166,7 @@ BareCut/
 | 11 | Playhead | Across ruler and tracks | Thin line + handle. Follows playback, auto-scrolls timeline. Snap target. |
 | 12 | Video Tracks | Timeline upper section | V1..Vn, higher tracks composite over lower. Header: name, hide, lock. |
 | 13 | Audio Tracks | Timeline lower section | A1..An. Header: name, mute, solo, lock, volume. Waveforms drawn on clips. |
-| 14 | Clips | On tracks | Filmstrip thumbnails (video) / waveform (audio), name, trim handles on edges, fade handles on top corners, selected outline, linked A/V (unlink with Alt-drag). |
+| 14 | Clips | On tracks | Filmstrip thumbnails (video) / waveform (audio), name, trim handles on edges, fade handles on top corners, selected outline, linked A/V (separate with Detach audio). |
 | 15 | Edit Bar | Above timeline | Undo, redo, split, delete, ripple delete, snap toggle, add marker, detach audio, speed, crop/zoom-pan shortcut. |
 | 16 | Timeline Zoom | Right end of Edit Bar | Slider + −/+ buttons, Ctrl+wheel, "zoom to fit" (Shift+Z). |
 | 17 | Properties Panel | Top-right dock | Context-aware tabs: Video (transform, crop, opacity, speed), Audio (volume, fades), Text (font, size, color, position), Effect params. Empty selection → Project Info. |
@@ -282,13 +282,13 @@ File extension `.bcut`, plain JSON (diff-friendly, easy to debug, easy to migrat
 
 Rough effort assumes one developer part-time; adjust as needed.
 
-Legend: ✅ done · 🟡 partly done · ⬜ not started. Last updated 2026-12-03 (Phase 2 complete).
+Legend: ✅ done · 🟡 partly done · ⬜ not started. Last updated 2026-12-21 (Phase 4 features done, Windows build and release left).
 
 ### Phase 0 — Foundation (1–2 weeks) — mostly done
-- 🟡 Repo with GPL-3.0 LICENSE, CMake, MSYS2 toolchain, Qt + MLT + FFmpeg linking on Windows. *CMake + MSYS2 setup/build/run scripts work. LICENSE holds only the GPL notice (full text still to add). Not a git repo yet.*
+- 🟡 Repo with GPL-3.0 LICENSE, CMake, MSYS2 toolchain, Qt + MLT + FFmpeg linking on Windows. *CMake + MSYS2 setup/build/run scripts work. LICENSE has the full GPL-3.0 text.*
 - ✅ Main window with docks (Media left, preview center, Timeline bottom), ThemeManager with dark/light.
 - ✅ Play through MLT in the preview (timeline playback with audio).
-- ⬜ CI build (GitHub Actions, Windows via MSYS2).
+- ✅ CI build (GitHub Actions, Windows via MSYS2): builds and uploads the portable zip. *Not run yet.*
 - **Done when:** app launches, plays a video, themes switch, layout persists between runs. ✅ *All four verified.*
 
 ### Phase 1 — MVP editor (4–6 weeks) — done
@@ -299,7 +299,7 @@ Legend: ✅ done · 🟡 partly done · ⬜ not started. Last updated 2026-12-03
 - **Done when:** you can cut a screen recording into a showcase and export it. ✅
 
 ### Phase 2 — Comfortable editing (4 weeks) — done
-- ✅ Multiple tracks (add/remove from the track header menu or Timeline menu), snapping (playhead, markers, clip edges), ripple delete (Shift+Del), linked A/V (video with sound drops as a linked video + audio pair; Alt-drag moves one side; Detach audio), markers (M toggles, Alt+←/→ jumps, double-click to rename, right-click to delete).
+- ✅ Multiple tracks (add/remove from the track header menu or Timeline menu), snapping (playhead, markers, clip edges), ripple delete (Shift+Del), linked A/V (video with sound drops as a linked video + audio pair; Detach audio separates them), markers (M toggles, Alt+←/→ jumps, double-click to rename, right-click to delete).
 - ✅ Timeline zoom (16), audio waveforms, filmstrip thumbnails. Vertical scrolling when there are many tracks.
 - ✅ Properties Panel: position, scale, opacity, crop, speed (10–1000 %), volume, fade in/out; merged undo steps while dragging a value. Crop uses FFmpeg's crop filter and works at any speed.
 - ✅ Bin folders (create, rename, delete, move media), remove unused media.
@@ -329,10 +329,16 @@ Legend: ✅ done · 🟡 partly done · ⬜ not started. Last updated 2026-12-03
 - ✅ Windows installer (Inno Setup, dark theme, per-user, `.bcut` association).
 
 ### Phase 4 — Polish and release (3 weeks) — in progress
-- 🟡 Theme editor ✅ (View → Edit colors…: every token, live, reset, import/export JSON); UI scale ⬜.
-- ⬜ Proxies, autosave + crash recovery, relink missing media.
-- ⬜ Hardware encoding, keyboard shortcut editor.
-- 🟡 Windows installer ✅; portable zip ⬜. Version 1.0 published on GitHub ⬜.
+- ✅ Theme editor (View → Edit colors…: every token, live, reset, import/export JSON); interface size (View → Interface size, 80–175 %, on restart).
+- ✅ Autosave every minute + crash recovery on next start; relink missing media (locate one, the rest in that folder are found); 540p proxies for videos above 1080p (preview only, export uses the source).
+- ✅ Keyboard shortcut editor (View → Keyboard shortcuts…); hardware H.264 encoding (NVENC, Quick Sync, AMF), only the ones that work on the PC are offered.
+- 🟡 Windows installer ✅; portable zip ✅ (`package.ps1 -Zip`). Windows build of Phase 4 ⬜, version 1.0 published on GitHub ⬜.
+
+### Feedback fixes (2026-12-21) — done
+- ✅ Start screen before the editor: recent projects (with date, missing ones greyed), Open, New project with name, resolution and frame rate. File → Open recent; File → New project asks the same settings.
+- ✅ Speed changes no longer speed up the whole preview: sped-up audio is resampled back to 48 kHz (timewarp changes its sample rate, which threw off the preview's audio clock).
+- ✅ Linked video and audio can no longer drift apart: Alt-drag no longer moves one side, and ripple delete / remove empty space shift linked partners on other tracks too (refused if that would overlap a clip).
+- ✅ Preview quality Normal follows the preview's size on screen (fullscreen and high-DPI included), bicubic scaling.
 
 ### Later (post 1.0)
 - Keyframes for opacity/volume, easing curves.

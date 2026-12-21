@@ -3,6 +3,7 @@
 #include "core/Project.h"
 #include "core/Timecode.h"
 #include "Icons.h"
+#include "engine/ProxyMaker.h"
 #include "theme/ThemeManager.h"
 
 #include <QLabel>
@@ -10,6 +11,7 @@
 #include <QDragEnterEvent>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMessageBox>
 #include <QLineEdit>
@@ -60,12 +62,15 @@ void MediaList::dropEvent(QDropEvent *e)
 }
 
 // Letterboxes a thumbnail into a fixed tile, or draws a placeholder glyph.
-static QIcon tileIcon(const QImage &thumb, MediaType type, bool ready)
+static QIcon tileIcon(const QImage &thumb, MediaType type, bool ready, bool missing)
 {
     QPixmap pm(kThumb);
     pm.fill(themeColor("bg.elevated"));
     QPainter p(&pm);
-    if (!thumb.isNull()) {
+    if (missing) {
+        p.setPen(themeColor("text.secondary"));
+        p.drawText(pm.rect(), Qt::AlignCenter, "Missing file");
+    } else if (!thumb.isNull()) {
         const QImage s = thumb.scaled(kThumb, Qt::KeepAspectRatio, Qt::SmoothTransformation);
         p.drawImage((kThumb.width() - s.width()) / 2, (kThumb.height() - s.height()) / 2, s);
     } else {
@@ -218,7 +223,23 @@ void MediaBin::showMenu(const QPoint &pos)
     QListWidgetItem *it = m_list->itemAt(pos);
     if (it) {
         const QString id = it->data(kIdRole).toString();
+        if (m_project->missingMedia().contains(id))
+            menu.addAction("Relink…", this, &MediaBin::relinkRequested);
         menu.addAction("Add to timeline", this, [this, id] { emit mediaActivated(id); });
+        const MediaItem *m = m_project->findMedia(id);
+        if (m_proxies && m && m->type == MediaType::Video && QFileInfo::exists(m->path)) {
+            const QString path = m->path;
+            if (m_proxies->isQueued(id))
+                menu.addAction("Cancel proxy", this, [this, id] { m_proxies->cancel(id); });
+            else if (ProxyMaker::hasProxy(path))
+                menu.addAction("Delete proxy", this, [this, id, path] {
+                    ProxyMaker::removeProxy(path);
+                    updateLabel(id);
+                    emit proxyRemoved(id);
+                });
+            else
+                menu.addAction("Create proxy", this, [this, id, path] { m_proxies->request(id, path); updateLabel(id); });
+        }
         QMenu *move = menu.addMenu("Move to folder");
         move->addAction("No folder", this, [this, id] { m_project->setMediaBin(id, {}); });
         for (const Bin &b : m_project->bins()) {
@@ -258,11 +279,8 @@ void MediaBin::rebuild()
     rebuildFolders();
     const QString current = m_list->currentItem() ? m_list->currentItem()->data(kIdRole).toString() : QString();
     m_list->clear();
-    const double fps = m_project->settings().fps();
     for (const MediaItem &m : m_project->media()) {
-        QString label = m.name;
-        if (m.ready() && m.type != MediaType::Image) label += "\n" + Timecode::format(m.durationFrames, fps, false);
-        auto *it = new QListWidgetItem(tileIcon(m_project->thumbnail(m.id), m.type, m.ready()), label);
+        auto *it = new QListWidgetItem(tileIcon(m_project->thumbnail(m.id), m.type, m.ready(), !QFileInfo::exists(m.path)), itemLabel(m));
         it->setData(kIdRole, m.id);
         it->setData(kTypeRole, int(m.type));
         it->setData(kTypeRole + 1, m.bin);
@@ -273,6 +291,33 @@ void MediaBin::rebuild()
     }
     m_pages->setCurrentIndex(m_project->media().isEmpty() ? 0 : 1);
     applyFilter();
+}
+
+QString MediaBin::itemLabel(const MediaItem &m) const
+{
+    QString label = m.name;
+    if (m.ready() && m.type != MediaType::Image) label += "\n" + Timecode::format(m.durationFrames, m_project->settings().fps(), false);
+    if (m.type != MediaType::Video || !m_proxies) return label;
+    const int percent = m_proxies->progress(m.id);
+    if (percent >= 0) label += QString(" · proxy %1%").arg(percent);
+    else if (ProxyMaker::hasProxy(m.path)) label += " · proxy";
+    return label;
+}
+
+void MediaBin::updateLabel(const QString &mediaId)
+{
+    const MediaItem *m = m_project->findMedia(mediaId);
+    if (!m) return;
+    for (int i = 0; i < m_list->count(); ++i)
+        if (m_list->item(i)->data(kIdRole).toString() == mediaId) m_list->item(i)->setText(itemLabel(*m));
+}
+
+void MediaBin::setProxyMaker(ProxyMaker *proxies)
+{
+    m_proxies = proxies;
+    connect(proxies, &ProxyMaker::progressChanged, this, &MediaBin::updateLabel);
+    connect(proxies, &ProxyMaker::finished, this, &MediaBin::updateLabel);
+    rebuild();
 }
 
 void MediaBin::applyFilter()

@@ -21,6 +21,7 @@ public:
     void setSafeAreas(bool on);
     // Box of the selected clip in project pixels (before rotation), drawn with handles; an empty rect hides it.
     void setOverlay(const QRectF &projectRect, double rotation = 0);
+    int shownLongSide() const; // long side of the picture on screen, in device pixels
 
 signals:
     void keyPressed(int key, Qt::KeyboardModifiers mods);
@@ -85,6 +86,7 @@ private:
     void buildFullscreenBar();
     void placeFullscreenBar();
     void wakeFullscreenBar(); // shows the bar and restarts its hide timer
+    void updateQuality();
 
     Player *m_player;
     VideoSurface *m_surface;
@@ -92,6 +94,8 @@ private:
     QLabel *m_timecode;
     QComboBox *m_zoom;
     QComboBox *m_quality;
+    QTimer *m_qualityTimer;
+    int m_longSide = -1; // last size sent with qualityChanged
     double m_fps = 30.0;
     bool m_fullscreen = false;
     // Playback controls floating over the fullscreen picture.

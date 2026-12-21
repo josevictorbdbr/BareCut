@@ -14,7 +14,10 @@ Built with C++, Qt 6 and MLT. GPL-3.0 licensed.
 - Animate a clip with keyframes for position, scale and rotation
 - Titles, transitions and simple effects (blur, color, zoom/pan)
 - Export to MP4 or GIF, with presets for YouTube, Shorts/Reels and square posts
-- Dark and light themes, with every color editable
+- Hardware encoding on NVIDIA, Intel and AMD graphics when available
+- Proxies for 4K footage so the preview stays smooth
+- Autosave with crash recovery, and relinking of moved media
+- Dark and light themes, every color editable, custom shortcuts and interface size
 
 ## Shortcuts
 
@@ -28,6 +31,8 @@ Built with C++, Qt 6 and MLT. GPL-3.0 licensed.
 | Ctrl+E | Export |
 | F11 | Fullscreen preview |
 
+Change any of them in View → Keyboard shortcuts.
+
 ## Building on Windows
 
 You'll need [MSYS2](https://www.msys2.org). The first script installs everything else.
@@ -37,8 +42,10 @@ You'll need [MSYS2](https://www.msys2.org). The first script installs everything
 .\scripts\build.ps1            # build
 .\scripts\run.ps1              # run
 .\scripts\build-installer.ps1  # make an installer (needs Inno Setup 6)
+.\scripts\package.ps1 -Zip     # or a portable zip
 ```
 
-## What's next
+## License
 
-Autosave, proxies for heavy footage, relinking missing media and hardware encoding.
+Copyright (C) 2026 BareCut contributors. BareCut is free software under the GNU General Public License,
+version 3 or (at your option) any later version. See [LICENSE](LICENSE).

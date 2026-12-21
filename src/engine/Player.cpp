@@ -50,6 +50,7 @@ void Player::setupProfile(const ProjectSettings &s)
     m_consumer->set("terminate_on_pause", 0);
     m_consumer->set("scrub_audio", 0); // no sound while paused, seeking or rebuilding
     m_consumer->set("mlt_image_format", "rgba");
+    m_consumer->set("rescale", "bicubic"); // sharper than the default when shrinking 4K
     m_consumer->set("width", m_previewSize.width());
     m_consumer->set("height", m_previewSize.height());
     m_event.reset(m_consumer->listen("consumer-frame-show", this, (mlt_listener)Player::onFrameShow));
@@ -64,6 +65,7 @@ void Player::load(const Project &project)
     if (!m_consumer) return;
 
     m_consumer->stop();
+    m_builder->setUseProxies(m_useProxies);
     m_tractor = m_builder->build(project);
     m_length = qMax(1, project.duration());
     m_position = qBound(0, m_position, m_length - 1);

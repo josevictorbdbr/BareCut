@@ -44,6 +44,31 @@ void sortClips(QList<Track> &tracks)
         std::sort(t.clips.begin(), t.clips.end(), [](const Clip &a, const Clip &b) { return a.start < b.start; });
 }
 
+bool hasOverlaps(const QList<Track> &tracks)
+{
+    for (const Track &t : tracks)
+        for (int i = 1; i < t.clips.size(); ++i)
+            if (t.clips[i].start < t.clips[i - 1].end()) return true;
+    return false;
+}
+
+// Gives every member of a link group the largest shift any member got, so video and
+// its audio always move together. shift maps clip id -> frames to move left.
+void applyLinkedShift(QList<Track> &tracks, QHash<QString, int> shift)
+{
+    QHash<QString, int> groupShift; // link id -> shift
+    for (const Track &t : tracks)
+        for (const Clip &c : t.clips)
+            if (!c.linkId.isEmpty() && shift.value(c.id) > groupShift.value(c.linkId))
+                groupShift[c.linkId] = shift.value(c.id);
+    for (Track &t : tracks)
+        for (Clip &c : t.clips) {
+            const int by = c.linkId.isEmpty() ? shift.value(c.id) : groupShift.value(c.linkId);
+            c.start -= by;
+        }
+    sortClips(tracks);
+}
+
 const Clip *findIn(const QList<Track> &ts, const QString &id, int *track = nullptr)
 {
     for (int t = 0; t < ts.size(); ++t) {
@@ -263,9 +288,16 @@ void TimelineView::removeGap(int track, int start, int end)
 {
     QList<Track> after = m_project->tracks();
     if (track < 0 || track >= after.size() || end <= start) return;
-    for (Clip &c : after[track].clips)
-        if (c.start >= end) c.start -= end - start;
+    QHash<QString, int> shift;
+    for (const Clip &c : after[track].clips)
+        if (c.start >= end) shift.insert(c.id, end - start);
+    applyLinkedShift(after, shift);
     m_gapTrack = -1;
+    if (hasOverlaps(after)) {
+        emit message("Can't remove this space: linked audio or video on another track would overlap a clip.");
+        viewport()->update();
+        return;
+    }
     commitTracks(after, "Remove empty space");
 }
 
@@ -325,17 +357,24 @@ void TimelineView::deleteSelected(bool ripple)
     }
     const QStringList group = selectionGroups();
     QList<Track> after = m_project->tracks();
+    QHash<QString, int> shift; // clip id -> frames to close up
     for (Track &t : after) {
         QList<Clip> removed;
         for (int i = t.clips.size() - 1; i >= 0; --i)
             if (group.contains(t.clips[i].id)) removed << t.clips.takeAt(i);
-        if (!ripple) continue;
-        // removed is in descending start order, so earlier shifts don't disturb later ones.
         for (const Clip &r : removed)
-            for (Clip &c : t.clips)
-                if (c.start >= r.end()) c.start -= r.length();
+            for (const Clip &c : t.clips)
+                if (c.start >= r.end()) shift[c.id] += r.length();
     }
     selectClip({});
+    if (ripple) {
+        const QList<Track> plain = after;
+        applyLinkedShift(after, shift);
+        if (hasOverlaps(after)) {
+            emit message("Deleted without closing the gap: linked clips on another track would overlap.");
+            after = plain;
+        }
+    }
     commitTracks(after, ripple ? "Ripple delete" : "Delete clip");
 }
 
@@ -726,9 +765,9 @@ void TimelineView::mousePressEvent(QMouseEvent *e)
     m_dragValid = true;
     m_pressFrame = frameAt(pos.x());
     m_mode = h.part == Part::LeftEdge ? Mode::TrimLeft : h.part == Part::RightEdge ? Mode::TrimRight : Mode::Move;
-    const bool alt = e->modifiers() & Qt::AltModifier;
-    if (m_mode == Mode::Move) m_dragGroup = alt ? m_selection : selectionGroups();
-    else m_dragGroup = alt ? QStringList{c.id} : m_project->linkedGroup(c.id);
+    // Linked video and audio always move and trim together; Detach audio separates them.
+    if (m_mode == Mode::Move) m_dragGroup = selectionGroups();
+    else m_dragGroup = m_project->linkedGroup(c.id);
 }
 
 void TimelineView::mouseMoveEvent(QMouseEvent *e)

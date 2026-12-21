@@ -4,6 +4,9 @@
 #include "engine/Exporter.h"
 
 #include <QComboBox>
+#include <QFutureWatcher>
+#include <QSettings>
+#include <QtConcurrent>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -85,6 +88,26 @@ ExportDialog::ExportDialog(Project *project, QWidget *parent)
     m_speed->addItems({"veryfast", "fast", "medium", "slow"});
     m_speed->setCurrentText("medium");
     form->addRow("Encoder speed", m_speed);
+
+    m_encoder = new QComboBox;
+    m_encoder->setToolTip("A graphics card encoder is much faster, files are a bit larger at the same quality");
+    form->addRow("Encoder", m_encoder);
+    // Hardware check runs once per session, in the background.
+    static QStringList working;
+    static bool checked = false;
+    if (checked) {
+        fillEncoders(working);
+    } else {
+        fillEncoders({});
+        m_encoder->addItem("Checking graphics card…");
+        auto *watcher = new QFutureWatcher<QStringList>(this);
+        connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher] {
+            working = watcher->result();
+            checked = true;
+            fillEncoders(working);
+        });
+        watcher->setFuture(QtConcurrent::run(&Exporter::workingHardwareEncoders));
+    }
     layout->addLayout(form);
 
     m_progress = new QProgressBar;
@@ -124,6 +147,16 @@ ExportDialog::ExportDialog(Project *project, QWidget *parent)
     });
 }
 
+void ExportDialog::fillEncoders(const QStringList &working)
+{
+    m_encoder->clear();
+    m_encoder->addItem("Software (x264)", "libx264");
+    for (const Exporter::Encoder &e : Exporter::hardwareEncoders())
+        if (working.contains(e.codec)) m_encoder->addItem(e.label, e.codec);
+    const int saved = m_encoder->findData(QSettings().value("export/encoder").toString());
+    m_encoder->setCurrentIndex(qMax(0, saved));
+}
+
 void ExportDialog::startExport()
 {
     ExportOptions opts;
@@ -136,6 +169,9 @@ void ExportDialog::startExport()
     if (!opts.path.endsWith(ext, Qt::CaseInsensitive)) opts.path += ext;
     opts.crf = m_quality->currentData().toInt();
     opts.preset = m_speed->currentText();
+    opts.vcodec = m_encoder->currentData().toString();
+    if (opts.vcodec.isEmpty()) opts.vcodec = "libx264";
+    QSettings().setValue("export/encoder", opts.vcodec);
     QString err;
     if (!m_exporter->start(*m_project, opts, &err)) {
         m_status->setText(err);
@@ -184,6 +220,7 @@ void ExportDialog::setRunning(bool running)
     const bool gif = m_preset->currentData().toList().value(2).toBool();
     m_quality->setEnabled(!running && !gif);
     m_speed->setEnabled(!running && !gif);
+    m_encoder->setEnabled(!running && !gif);
     m_close->setText(running ? "Cancel" : "Close");
 }
 

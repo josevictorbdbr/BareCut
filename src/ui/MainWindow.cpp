@@ -7,12 +7,17 @@
 #include "ProjectSettingsDialog.h"
 #include "PropertiesPanel.h"
 #include "PreviewMonitor.h"
+#include "RelinkDialog.h"
+#include "ShortcutDialog.h"
+#include "StartScreen.h"
 #include "ResourcesPanel.h"
 #include "TimelineView.h"
+#include "core/Autosave.h"
 #include "core/Project.h"
 #include "core/Timecode.h"
 #include "engine/MltEngine.h"
 #include "engine/Player.h"
+#include "engine/ProxyMaker.h"
 #include "theme/ThemeDialog.h"
 #include "theme/ThemeManager.h"
 
@@ -31,6 +36,7 @@
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSettings>
@@ -60,7 +66,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     m_project = new Project(this);
     m_undo = new QUndoStack(this);
+    m_autosave = new Autosave(m_project, this);
+    m_autosave->setInterval(QSettings().value("autosave/interval", 60).toInt());
     m_player = new Player(this);
+    m_player->setUseProxies(QSettings().value("proxy/use", true).toBool());
+    m_proxies = new ProxyMaker(this);
     m_reloadTimer = new QTimer(this);
     m_reloadTimer->setSingleShot(true);
     m_reloadTimer->setInterval(30);
@@ -245,6 +255,14 @@ void MainWindow::buildUi()
     });
     connect(m_bin, &MediaBin::filesDropped, this, &MainWindow::importFiles);
     connect(m_bin, &MediaBin::mediaActivated, m_timeline, &TimelineView::appendMedia);
+    connect(m_bin, &MediaBin::relinkRequested, this, &MainWindow::relinkMissing);
+    m_bin->setProxyMaker(m_proxies);
+    connect(m_bin, &MediaBin::proxyRemoved, this, &MainWindow::scheduleReload);
+    connect(m_proxies, &ProxyMaker::finished, this, [this](const QString &id, bool ok) {
+        const MediaItem *m = m_project->findMedia(id);
+        if (ok) scheduleReload();
+        else if (m && QFileInfo::exists(m->path)) statusBar()->showMessage("Could not make a proxy for " + m->name, 6000);
+    });
     connect(m_timeline, &TimelineView::message, this, [this](const QString &t) { statusBar()->showMessage(t, 6000); });
     connect(m_monitor, &PreviewMonitor::qualityChanged, this, [this](int longSide) {
         m_player->setPreviewSize(longSide);
@@ -324,18 +342,32 @@ void MainWindow::buildMenus()
         if (!key.isEmpty()) a->setShortcut(key);
         a->setShortcutContext(Qt::WindowShortcut);
         connect(a, &QAction::triggered, this, slot);
+        Shortcuts::manage(a, menu->title());
         return a;
     };
 
     QMenu *file = m_menuBar->addMenu("&File");
     add(file, "New project", QKeySequence::New, [this] { newProject(); });
     add(file, "Open…", QKeySequence::Open, [this] { openProjectDialog(); });
+    QMenu *recent = file->addMenu("Open recent");
+    connect(recent, &QMenu::aboutToShow, this, [this, recent] {
+        recent->clear();
+        for (const QString &path : RecentProjects::list()) {
+            QAction *a = recent->addAction(QDir::toNativeSeparators(path));
+            a->setEnabled(QFileInfo::exists(path));
+            connect(a, &QAction::triggered, this, [this, path] {
+                if (maybeSave()) openProject(path);
+            });
+        }
+        if (recent->isEmpty()) recent->addAction("No recent projects")->setEnabled(false);
+    });
     add(file, "Save", QKeySequence::Save, [this] { save(); });
     add(file, "Save as…", QKeySequence("Ctrl+Shift+S"), [this] { saveAs(); });
     file->addSeparator();
     add(file, "Import media…", QKeySequence("Ctrl+I"), [this] {
         importFiles(QFileDialog::getOpenFileNames(this, "Import media", {}, Project::fileFilters().join(";;")));
     });
+    add(file, "Relink missing media…", {}, [this] { relinkMissing(); });
     add(file, "Export video…", QKeySequence("Ctrl+E"), [this] { exportVideo(); });
     file->addSeparator();
     add(file, "Quit", QKeySequence("Ctrl+Q"), [this] { close(); });
@@ -345,6 +377,10 @@ void MainWindow::buildMenus()
     undo->setShortcut(QKeySequence::Undo);
     QAction *redo = m_undo->createRedoAction(this, "Redo");
     redo->setShortcuts({QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")});
+    undo->setObjectName("Edit.Undo");
+    redo->setObjectName("Edit.Redo");
+    Shortcuts::manage(undo, edit->title());
+    Shortcuts::manage(redo, edit->title());
     edit->addAction(undo);
     edit->addAction(redo);
     edit->addSeparator();
@@ -361,6 +397,17 @@ void MainWindow::buildMenus()
     add(play, "Forward 1 second", QKeySequence("Shift+Right"), [this] { m_player->step(qRound(m_project->settings().fps())); });
     add(play, "Go to start", QKeySequence("Home"), [this] { m_player->pause(); m_player->seek(0); });
     add(play, "Go to end", QKeySequence("End"), [this] { m_player->pause(); m_player->seek(m_player->length() - 1); });
+    play->addSeparator();
+    QAction *useProxies = add(play, "Use proxies in preview", {}, [this](bool on) {
+        QSettings().setValue("proxy/use", on);
+        m_player->setUseProxies(on);
+        scheduleReload();
+    });
+    useProxies->setCheckable(true);
+    useProxies->setChecked(QSettings().value("proxy/use", true).toBool());
+    QAction *autoProxies = add(play, "Make proxies for videos above 1080p", {}, [](bool on) { QSettings().setValue("proxy/auto", on); });
+    autoProxies->setCheckable(true);
+    autoProxies->setChecked(QSettings().value("proxy/auto", true).toBool());
 
     QMenu *timeline = m_menuBar->addMenu("&Timeline");
     add(timeline, "Zoom in", QKeySequence("Ctrl+="), [this] { m_timeline->zoomIn(); });
@@ -400,6 +447,20 @@ void MainWindow::buildMenus()
     add(view, "Dark theme", {}, [] { ThemeManager::instance()->setBase(ThemeManager::Base::Dark); ThemeManager::instance()->save(); });
     add(view, "Light theme", {}, [] { ThemeManager::instance()->setBase(ThemeManager::Base::Light); ThemeManager::instance()->save(); });
     add(view, "Edit colors…", {}, [this] { ThemeDialog(this).exec(); });
+    add(view, "Keyboard shortcuts…", {}, [this] { ShortcutDialog(this).exec(); });
+    QMenu *sizeMenu = view->addMenu("Interface size");
+    auto *sizes = new QActionGroup(this);
+    const double scale = QSettings().value("ui/scale", 1.0).toDouble();
+    for (int percent : {80, 90, 100, 110, 125, 150, 175}) {
+        QAction *a = sizeMenu->addAction(QString("%1%").arg(percent));
+        a->setCheckable(true);
+        a->setChecked(qRound(scale * 100) == percent);
+        sizes->addAction(a);
+        connect(a, &QAction::triggered, this, [this, percent] {
+            QSettings().setValue("ui/scale", percent / 100.0);
+            QMessageBox::information(this, "Interface size", "The new size is used the next time BareCut starts.");
+        });
+    }
     view->addSeparator();
     add(view, "Reset layout", {}, [this] {
         QSettings().remove("window/state3");
@@ -443,7 +504,7 @@ void MainWindow::probeMedia(const QString &id)
     const QString path = m->path;
     const MediaType type = m->type;
     auto *watcher = new QFutureWatcher<MltEngine::ProbeResult>(this);
-    connect(watcher, &QFutureWatcher<MltEngine::ProbeResult>::finished, this, [this, watcher, id, path] {
+    connect(watcher, &QFutureWatcher<MltEngine::ProbeResult>::finished, this, [this, watcher, id, path, type] {
         const MltEngine::ProbeResult r = watcher->result();
         watcher->deleteLater();
         if (r.durationFrames <= 0) {
@@ -451,6 +512,8 @@ void MainWindow::probeMedia(const QString &id)
             return;
         }
         m_project->updateMedia(id, r.durationFrames, r.width, r.height, r.hasAudio, r.thumbnail);
+        if (type == MediaType::Video && ProxyMaker::isHeavy(r.width, r.height) && QSettings().value("proxy/auto", true).toBool())
+            m_proxies->request(id, path);
         if (r.hasAudio) computePeaks(id);
     });
     watcher->setFuture(QtConcurrent::run([settings, path, type] { return MltEngine::probe(settings, path, type); }));
@@ -491,8 +554,31 @@ void MainWindow::editProjectSettings()
 void MainWindow::newProject()
 {
     if (!maybeSave()) return;
+    ProjectSettingsDialog dlg(ProjectSettings(), this, true);
+    if (dlg.exec() != QDialog::Accepted) return;
+    startNewProject(dlg.result());
+}
+
+void MainWindow::startNewProject(const ProjectSettings &settings)
+{
     m_player->pause();
     m_project->reset();
+    m_project->setSettings(settings);
+    m_project->setModified(false);
+    updateTitle();
+}
+
+bool MainWindow::showStartScreen()
+{
+    for (;;) {
+        StartScreen start(this);
+        if (start.exec() != QDialog::Accepted) return false;
+        if (start.choice() == StartScreen::Choice::New) {
+            startNewProject(start.settings());
+            return true;
+        }
+        if (openProject(start.path())) return true;
+    }
 }
 
 void MainWindow::openProjectDialog()
@@ -502,19 +588,65 @@ void MainWindow::openProjectDialog()
     if (!path.isEmpty()) openProject(path);
 }
 
-void MainWindow::openProject(const QString &path)
+bool MainWindow::openProject(const QString &path)
 {
     m_player->pause();
     QString err;
     if (!m_project->load(path, &err)) {
         QMessageBox::warning(this, "Open project", err);
-        return;
+        return false;
     }
-    for (const MediaItem &m : m_project->media()) {
-        if (!QFileInfo::exists(m.path)) statusBar()->showMessage("Missing media: " + m.path, 8000);
-        else probeMedia(m.id); // refresh thumbnails
-    }
+    RecentProjects::add(path);
+    afterLoad();
+    return true;
+}
+
+void MainWindow::afterLoad()
+{
+    const QStringList missing = m_project->missingMedia();
+    for (const MediaItem &m : m_project->media())
+        if (!missing.contains(m.id)) probeMedia(m.id); // refresh thumbnails
+    if (!missing.isEmpty()) QTimer::singleShot(0, this, &MainWindow::relinkMissing);
     m_timeline->zoomToFit();
+}
+
+void MainWindow::relinkMissing()
+{
+    RelinkDialog dlg(m_project, this);
+    dlg.exec();
+    for (const QString &id : dlg.relinked()) probeMedia(id);
+}
+
+bool MainWindow::offerRecovery()
+{
+    const QList<Recovery> list = Autosave::findRecoveries();
+    if (list.isEmpty()) return false;
+    const Recovery &r = list.first();
+    QMessageBox box(QMessageBox::Warning, "Recover project",
+                    QString("BareCut did not close properly. \"%1\" has unsaved changes from %2.\n\nRecover them?")
+                        .arg(r.name, QLocale().toString(r.time, QLocale::ShortFormat)),
+                    QMessageBox::NoButton, this);
+    QPushButton *recover = box.addButton("Recover", QMessageBox::AcceptRole);
+    box.addButton("Discard", QMessageBox::DestructiveRole);
+    box.setDefaultButton(recover);
+    box.exec();
+    if (box.clickedButton() != recover) {
+        Autosave::discard(r);
+        return false;
+    }
+    QString err;
+    if (!m_project->load(r.file, &err)) {
+        QMessageBox::warning(this, "Recover project", err);
+        return false;
+    }
+    Autosave::discard(r);
+    m_project->setFilePath(r.original);
+    m_project->setModified(true);
+    m_undo->resetClean(); // undoing never gets back to the saved file
+    m_autosave->saveNow();
+    afterLoad();
+    updateTitle();
+    return true;
 }
 
 bool MainWindow::save()
@@ -527,6 +659,7 @@ bool MainWindow::save()
     }
     m_undo->setClean();
     updateTitle();
+    RecentProjects::add(m_project->filePath());
     statusBar()->showMessage("Saved", 2000);
     return true;
 }
@@ -546,6 +679,7 @@ bool MainWindow::saveAs()
     }
     m_undo->setClean();
     updateTitle();
+    RecentProjects::add(path);
     return true;
 }
 

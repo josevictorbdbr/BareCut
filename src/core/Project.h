@@ -176,6 +176,9 @@ public:
     void setPeaks(const QString &id, const QVector<quint8> &peaks);
     void setMediaBin(const QString &mediaId, const QString &binId);
     bool removeMedia(const QString &id); // fails if used on the timeline
+    // Points the media at a moved or renamed file; clips keep their cuts.
+    void relinkMedia(const QString &id, const QString &path);
+    QStringList missingMedia() const; // ids whose file is gone
     bool isMediaUsed(const QString &id) const;
     QImage thumbnail(const QString &mediaId) const { return m_thumbs.value(mediaId); }
     const QVector<quint8> *peaks(const QString &mediaId) const;
@@ -201,10 +204,13 @@ public:
     QString newId(const QString &prefix);
 
     QString filePath() const { return m_filePath; }
+    void setFilePath(const QString &path) { m_filePath = path; }
     bool isModified() const { return m_modified; }
     void setModified(bool m);
 
     bool save(const QString &path, QString *error);
+    // Writes the project without changing its path or modified state (autosave).
+    bool writeFile(const QString &path, QString *error) const;
     bool load(const QString &path, QString *error);
 
     static MediaType guessType(const QString &path, bool *supported = nullptr);

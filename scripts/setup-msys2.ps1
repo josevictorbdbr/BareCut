@@ -3,8 +3,19 @@ $ErrorActionPreference = 'Stop'
 $msys = 'C:\msys64'
 
 if (-not (Test-Path "$msys\usr\bin\bash.exe")) {
-    Write-Host 'Installing MSYS2 with winget...'
-    winget install --id MSYS2.MSYS2 -e --accept-package-agreements --accept-source-agreements
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host 'Installing MSYS2 with winget...'
+        winget install --id MSYS2.MSYS2 -e --accept-package-agreements --accept-source-agreements
+    } else {
+        # No winget: official installer from GitHub, silent mode.
+        Write-Host 'Downloading the MSYS2 installer...'
+        $installer = "$env:TEMP\msys2-x86_64-latest.exe"
+        Invoke-WebRequest 'https://github.com/msys2/msys2-installer/releases/latest/download/msys2-x86_64-latest.exe' -OutFile $installer
+        Write-Host 'Installing MSYS2...'
+        & $installer in --confirm-command --accept-messages --root C:/msys64 | Out-Host
+        Remove-Item $installer
+    }
+    if (-not (Test-Path "$msys\usr\bin\bash.exe")) { throw 'MSYS2 was not installed.' }
 }
 
 $bash = "$msys\usr\bin\bash.exe"

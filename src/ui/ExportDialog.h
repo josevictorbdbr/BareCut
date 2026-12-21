@@ -21,6 +21,7 @@ private:
     void startExport();
     void setRunning(bool running);
     void presetChanged();
+    void fillEncoders(const QStringList &working);
     void reject() override;
 
     Project *m_project;
@@ -32,6 +33,7 @@ private:
     QPushButton *m_switch;
     QComboBox *m_quality;
     QComboBox *m_speed;
+    QComboBox *m_encoder;
     QProgressBar *m_progress;
     QLabel *m_status;
     QPushButton *m_start;

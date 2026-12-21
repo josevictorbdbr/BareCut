@@ -5,6 +5,7 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -33,10 +34,10 @@ const Rate kRates[] = {
 };
 } // namespace
 
-ProjectSettingsDialog::ProjectSettingsDialog(const ProjectSettings &current, QWidget *parent)
+ProjectSettingsDialog::ProjectSettingsDialog(const ProjectSettings &current, QWidget *parent, bool creating)
     : QDialog(parent), m_base(current)
 {
-    setWindowTitle("Project settings");
+    setWindowTitle(creating ? "New project" : "Project settings");
     setMinimumWidth(380);
     auto *layout = new QVBoxLayout(this);
     auto *form = new QFormLayout;
@@ -67,11 +68,19 @@ ProjectSettingsDialog::ProjectSettingsDialog(const ProjectSettings &current, QWi
     form->addRow("Frame rate", m_fps);
     layout->addLayout(form);
 
-    auto *note = new QLabel("Changing the frame rate keeps clip timings in seconds.");
-    note->setWordWrap(true);
-    layout->addWidget(note);
+    if (!creating) {
+        auto *note = new QLabel("Changing the frame rate keeps clip timings in seconds.");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+    }
 
     auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    if (creating) {
+        box->button(QDialogButtonBox::Ok)->setText("Create");
+        box->button(QDialogButtonBox::Ok)->setObjectName("Accent");
+        box->button(QDialogButtonBox::Ok)->setIcon(QIcon());
+        m_name->selectAll();
+    }
     layout->addWidget(box);
     connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);

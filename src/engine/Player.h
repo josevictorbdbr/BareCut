@@ -32,6 +32,8 @@ public:
     void load(const Project &project);
     // Long side of the preview image in pixels, 0 = project size. Takes effect on the next load().
     void setPreviewSize(int longSide);
+    // Video plays from proxies where they exist. Takes effect on the next load().
+    void setUseProxies(bool on) { m_useProxies = on; }
 
     void play();
     void pause();
@@ -71,4 +73,5 @@ private:
     int m_position = 0;
     int m_length = 1;
     int m_longSide = 960;
+    bool m_useProxies = true;
 };

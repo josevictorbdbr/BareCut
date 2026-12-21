@@ -1,4 +1,5 @@
 #include "MltEngine.h"
+#include "ProxyMaker.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -209,14 +210,22 @@ QImage MltEngine::renderFrame(const Project &project, int frame)
 TimelineBuilder::TimelineBuilder(Mlt::Profile &profile) : m_profile(profile) {}
 TimelineBuilder::~TimelineBuilder() = default;
 
+QString TimelineBuilder::sourcePath(const MediaItem &m, TrackKind kind) const
+{
+    if (m_useProxies && kind == TrackKind::Video && m.type == MediaType::Video && ProxyMaker::hasProxy(m.path))
+        return ProxyMaker::proxyPath(m.path);
+    return m.path;
+}
+
 std::unique_ptr<Mlt::Producer> TimelineBuilder::makeProducer(const MediaItem &m, TrackKind kind, double speed)
 {
     if (m.type == MediaType::Image) speed = 1.0;
+    const QString path = sourcePath(m, kind);
     std::unique_ptr<Mlt::Producer> p;
     if (qFuzzyCompare(speed, 1.0)) {
-        p = std::make_unique<Mlt::Producer>(m_profile, m.path.toUtf8().constData());
+        p = std::make_unique<Mlt::Producer>(m_profile, path.toUtf8().constData());
     } else {
-        const QString res = QString::number(speed, 'g', 6) + ":" + m.path;
+        const QString res = QString::number(speed, 'g', 6) + ":" + path;
         p = std::make_unique<Mlt::Producer>(m_profile, "timewarp", res.toUtf8().constData());
     }
     if (!p->is_valid()) return nullptr;
@@ -227,13 +236,23 @@ std::unique_ptr<Mlt::Producer> TimelineBuilder::makeProducer(const MediaItem &m,
     // Skip decoding streams the track cannot use.
     if (kind == TrackKind::Audio) p->set("video_index", -1);
     else p->set("audio_index", -1);
+    // Timewarp changes the audio's sample rate by the speed; resample it back, or the
+    // preview's audio clock runs at the wrong rate and the whole timeline plays too fast.
+    if (kind == TrackKind::Audio && !qFuzzyCompare(speed, 1.0)) {
+        for (const char *service : {"swresample", "resample"}) {
+            Mlt::Filter resample(m_profile, service);
+            if (!resample.is_valid()) continue;
+            p->attach(resample);
+            break;
+        }
+    }
     return p;
 }
 
 Mlt::Producer *TimelineBuilder::sharedProducer(const MediaItem &m, TrackKind kind, double speed)
 {
     if (m.type == MediaType::Image) speed = 1.0;
-    const QString key = QString("%1|%2|%3").arg(m.path).arg(int(kind)).arg(speed, 0, 'g', 6);
+    const QString key = QString("%1|%2|%3").arg(sourcePath(m, kind)).arg(int(kind)).arg(speed, 0, 'g', 6);
     auto it = m_cache.find(key);
     if (it != m_cache.end()) return it->second.get();
     std::unique_ptr<Mlt::Producer> p = makeProducer(m, kind, speed);

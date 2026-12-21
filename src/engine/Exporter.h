@@ -2,7 +2,9 @@
 
 #include "core/Project.h"
 
+#include <QList>
 #include <QObject>
+#include <QStringList>
 #include <QTimer>
 
 #include <memory>
@@ -16,7 +18,7 @@ class TimelineBuilder;
 
 struct ExportOptions {
     QString path;
-    QString vcodec = "libx264";
+    QString vcodec = "libx264"; // or a hardware H.264 encoder, see Exporter::hardwareEncoders()
     QString acodec = "aac";
     int crf = 20;
     QString preset = "medium";
@@ -35,6 +37,15 @@ public:
     ~Exporter() override;
 
     bool start(const Project &project, const ExportOptions &opts, QString *error);
+
+    struct Encoder {
+        QString codec;
+        QString label;
+    };
+    static QList<Encoder> hardwareEncoders(); // every known one
+    // Tries a tiny encode with each; slow (a few seconds), so call it off the UI thread.
+    static QStringList workingHardwareEncoders();
+    static bool testEncoder(const QString &codec); // runs in the child: barecut --test-encoder <codec>
     void cancel();
     bool isRunning() const { return m_running; }
 
@@ -43,6 +54,7 @@ signals:
     void finished(bool ok, const QString &message);
 
 private:
+    static void setVideoCodec(Mlt::Consumer &c, const ExportOptions &opts);
     void poll();
     void cleanup();
 
